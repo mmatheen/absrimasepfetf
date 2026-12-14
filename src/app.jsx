@@ -6,7 +6,7 @@ import {
   uid, r2, num, LKR, thisMonth, today, calcLine, seed, daysInMonth, normNic, normBank, BANK_CODES,
 } from "./core.js";
 import { FIELDS, fieldByKey, guessMapping, detectHeaderRow, headersAt, headerSignature, extractRows, matchEmployee, colLetter } from "./importer.js";
-import { cloud, sb, loadAll, persist, uploadDoc, docUrl, removeDoc, me, listUsers, setUserAccess } from "./db.js";
+import { cloud, sb, loadAll, persist, uploadDoc, docUrl, removeDoc, me, listUsers, setUserAccess, adminUsers, changeMyPassword } from "./db.js";
 
 /* ---------------- small UI helpers ---------------- */
 const NAV = [
@@ -40,31 +40,21 @@ const primaryBank = e => (e?.banks || []).find(x => x.primary) || (e?.banks || [
 
 /* ---------------- Sign in ---------------- */
 function Login({ onIn }) {
-  const [mode, setMode] = useState("in"); const [email, setEmail] = useState(""); const [pw, setPw] = useState(""); const [name, setName] = useState("");
-  const [msg, setMsg] = useState(""); const [busy, setBusy] = useState(false);
+  const [email, setEmail] = useState(""); const [pw, setPw] = useState(""); const [msg, setMsg] = useState(""); const [busy, setBusy] = useState(false);
   const submit = async e => {
     e.preventDefault(); setBusy(true); setMsg("");
-    try {
-      if (mode === "in") { const { error } = await sb.auth.signInWithPassword({ email, password: pw }); if (error) throw error; onIn(); }
-      else if (mode === "up") {
-        const { error } = await sb.auth.signUp({ email, password: pw, options: { data: { name }, emailRedirectTo: location.origin } }); if (error) throw error;
-        setMode("in"); setMsg("Account created. If you are the owner you can sign in now. Other staff: ask the admin to approve your account, then sign in.");
-      } else { const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin }); if (error) throw error; setMsg("Password reset email sent."); }
-    } catch (err) { setMsg(/not confirmed/i.test(err.message) ? "Your account is waiting for admin approval." : err.message); }
+    try { const { error } = await sb.auth.signInWithPassword({ email: email.trim(), password: pw }); if (error) throw error; onIn(); }
+    catch (err) { setMsg(/invalid/i.test(err.message) ? "Wrong email or password." : /not confirmed/i.test(err.message) ? "Your account is waiting for admin approval." : err.message); }
     setBusy(false);
   };
   return <div className="login"><form className="card" onSubmit={submit}>
     <div className="brand dark"><div className="logo">ABS</div><div><b>ABS Group Payroll</b><small>Athambawa & Sons · Pearl · group companies</small></div></div>
-    <h2>{mode === "in" ? "Sign in" : mode === "up" ? "Create an account" : "Reset password"}</h2>
-    {mode === "up" && <F label="Your name"><input value={name} onChange={e => setName(e.target.value)} required /></F>}
-    <F label="Email"><input type="email" autoComplete="email" value={email} onChange={e => setEmail(e.target.value)} required /></F>
-    {mode !== "reset" && <F label="Password"><input type="password" autoComplete={mode === "in" ? "current-password" : "new-password"} minLength={8} value={pw} onChange={e => setPw(e.target.value)} required /></F>}
+    <h2>Sign in</h2>
+    <F label="Email"><input type="email" autoComplete="email" value={email} onChange={e => setEmail(e.target.value)} required autoFocus /></F>
+    <F label="Password"><input type="password" autoComplete="current-password" value={pw} onChange={e => setPw(e.target.value)} required /></F>
     {msg && <p className="note">{msg}</p>}
-    <button className="btn wide" disabled={busy}>{busy ? "Please wait…" : mode === "in" ? "Sign in" : mode === "up" ? "Create account" : "Send reset email"}</button>
-    <div className="row between small">
-      {mode !== "in" ? <button type="button" className="link" onClick={() => setMode("in")}>Back to sign in</button> : <button type="button" className="link" onClick={() => setMode("up")}>Create an account</button>}
-      {mode === "in" && <button type="button" className="link" onClick={() => setMode("reset")}>Forgot password?</button>}
-    </div>
+    <button className="btn wide" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
+    <p className="muted small">Accounts are created by the admin in Settings & users. Forgot your password? Ask the admin to set a new one.</p>
   </form></div>;
 }
 
@@ -749,6 +739,7 @@ function Settings({ data, setData, say, role, auth }) {
   return <>
     <header className="ph"><div><h1>Settings and users</h1></div></header>
     {cloud && role === "admin" && <Users me={auth.user.id} say={say} />}
+    {cloud && <MyPassword say={say} />}
     <section className="card"><h3>Rates</h3>
       <div className="form four">
         <F label="EPF employee %"><input inputMode="decimal" value={s.epfEmp} onChange={e => set("epfEmp", num(e.target.value))} /></F>
@@ -776,16 +767,36 @@ function Settings({ data, setData, say, role, auth }) {
   </>;
 }
 function Users({ me, say }) {
-  const [users, setUsers] = useState(null);
+  const [users, setUsers] = useState(null); const [f, setF] = useState({ name: "", email: "", password: "", role: "staff" }); const [busy, setBusy] = useState(false); const [pwFor, setPwFor] = useState(null); const [npw, setNpw] = useState("");
   const load = () => listUsers().then(setUsers).catch(e => say(e.message));
   useEffect(() => { load(); }, []);
   const change = async (u, role, approved) => { try { await setUserAccess(u.user_id, role, approved); load(); say("Access updated"); } catch (e) { say(e.message); } };
-  return <section className="card"><h3>Users</h3><p className="muted small">Staff create their own account on the sign-in page, then you approve them here. Staff can edit; viewers can only look.</p>
-    {users ? <div className="scroll"><table className="stack"><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Access</th></tr></thead>
+  const create = async e => { e.preventDefault(); setBusy(true); try { await adminUsers({ action: "create", ...f }); say(`Account created for ${f.email}. Give them the password; they can change it in Settings.`); setF({ name: "", email: "", password: "", role: "staff" }); load(); } catch (err) { say(err.message); } setBusy(false); };
+  const setPw = async () => { try { await adminUsers({ action: "password", user_id: pwFor.user_id, password: npw }); say(`New password set for ${pwFor.email}`); setPwFor(null); setNpw(""); } catch (e) { say(e.message); } };
+  return <section className="card"><h3>Users</h3><p className="muted small">Add each staff member here and tell them their password. Admin and staff can edit; viewers can only look.</p>
+    <form className="form" onSubmit={create}>
+      <F label="Name"><input value={f.name} onChange={e => setF({ ...f, name: e.target.value })} required /></F>
+      <F label="Email"><input type="email" value={f.email} onChange={e => setF({ ...f, email: e.target.value })} required /></F>
+      <F label="Password (8+ characters)"><input value={f.password} minLength={8} onChange={e => setF({ ...f, password: e.target.value })} required /></F>
+      <F label="Role"><select value={f.role} onChange={e => setF({ ...f, role: e.target.value })}><option value="staff">Staff</option><option value="viewer">Viewer</option><option value="admin">Admin</option></select></F>
+      <div className="f"><span>&nbsp;</span><button className="btn" disabled={busy}>{busy ? "Adding…" : "Add user"}</button></div>
+    </form>
+    {users ? <div className="scroll" style={{ marginTop: 14 }}><table className="stack"><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Access</th><th></th></tr></thead>
       <tbody>{users.map(u => <tr key={u.user_id}><td>{u.name || "—"}</td><td>{u.email}</td>
         <td>{u.user_id === me ? u.role : <select value={u.role} onChange={e => change(u, e.target.value, u.approved)}><option value="admin">Admin</option><option value="staff">Staff</option><option value="viewer">Viewer</option></select>}</td>
-        <td>{u.user_id === me ? "You" : u.approved ? <button className="btn ghost sm" onClick={() => change(u, u.role, false)}>Remove access</button> : <button className="btn sm" onClick={() => change(u, u.role, true)}>Approve</button>}</td></tr>)}</tbody></table></div> : <p className="muted">Loading…</p>}
+        <td>{u.user_id === me ? "You" : u.approved ? <button className="btn ghost sm" onClick={() => change(u, u.role, false)}>Remove access</button> : <button className="btn sm" onClick={() => change(u, u.role, true)}>Approve</button>}</td>
+        <td>{u.user_id !== me && <button className="btn sec sm" onClick={() => { setPwFor(u); setNpw(""); }}>Set password</button>}</td></tr>)}</tbody></table></div> : <p className="muted">Loading…</p>}
+    {pwFor && <Modal title={`New password for ${pwFor.email}`} onClose={() => setPwFor(null)} footer={<><button className="btn sec" onClick={() => setPwFor(null)}>Cancel</button><button className="btn" disabled={npw.length < 8} onClick={setPw}>Save password</button></>}><F label="New password (8+ characters)"><input value={npw} onChange={e => setNpw(e.target.value)} autoFocus /></F></Modal>}
   </section>;
+}
+function MyPassword({ say }) {
+  const [a, setA] = useState(""); const [b, setB] = useState("");
+  return <section className="card"><h3>My password</h3>
+    <form className="form" onSubmit={async e => { e.preventDefault(); if (a !== b) return say("The two passwords don't match"); try { await changeMyPassword(a); setA(""); setB(""); say("Password changed"); } catch (err) { say(err.message); } }}>
+      <F label="New password"><input type="password" autoComplete="new-password" minLength={8} value={a} onChange={e => setA(e.target.value)} required /></F>
+      <F label="Repeat new password"><input type="password" autoComplete="new-password" minLength={8} value={b} onChange={e => setB(e.target.value)} required /></F>
+      <div className="f"><span>&nbsp;</span><button className="btn">Change password</button></div>
+    </form></section>;
 }
 
 createRoot(document.getElementById("root")).render(<Root />);

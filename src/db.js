@@ -88,3 +88,10 @@ export async function me() {
 }
 export async function listUsers() { const { data, error } = await sb.from("app_users").select("*").order("created_at"); if (error) throw error; return data; }
 export async function setUserAccess(uid, role, approved) { const { error } = await sb.rpc("set_user_access", { target: uid, new_role: role, is_approved: approved }); if (error) throw error; }
+export async function adminUsers(body) {
+  const { data, error } = await sb.functions.invoke("admin-users", { body });
+  if (error) { let m = error.message; try { m = (await error.context.json()).error || m; } catch { } throw new Error(m); }
+  if (data?.error) throw new Error(data.error);
+  return data;
+}
+export async function changeMyPassword(pw) { const { error } = await sb.auth.updateUser({ password: pw }); if (error) throw error; }
