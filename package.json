@@ -1,0 +1,19 @@
+{
+  "name": "abs-group-payroll",
+  "version": "1.0.0",
+  "description": "Payroll, EPF/ETF and department billing for the ABS group of companies",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node test/import.test.js"
+  },
+  "license": "ISC",
+  "dependencies": {
+    "@supabase/supabase-js": "^2.120.0",
+    "esbuild": "^0.24.2",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "xlsx": "^0.18.5"
+  },
+  "type": "module",
+  "private": true
+}
