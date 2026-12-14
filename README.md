@@ -22,7 +22,10 @@ due from department = (gross + EPF 12% + ETF 3% + profit) × (1 + VAT 18%)
 ```
 
 ## Running it
+- Front end: React + Vite + Tailwind CSS v4 + shadcn/ui components (`src/components/ui`).
+- `npm run dev` starts a local dev server; add `?local` to the URL for browser-only demo mode.
 - `npm ci && npm run build` builds the static site into `dist/` (deployed on Vercel).
+- User guide with screenshots: [docs/USER_GUIDE.md](docs/USER_GUIDE.md) (also as a PDF in `docs/`).
 - `npm test -- path/to/sheet.xlsx …` checks the importer against department sheets.
 - Open `/?local` to try the app with demo data stored only in the browser.
 

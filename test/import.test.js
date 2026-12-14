@@ -3,7 +3,6 @@ import { readFileSync } from "fs";
 import { detectHeaderRow, headersAt, guessMapping, extractRows } from "../src/importer.js";
 import { calcLine, DEFAULT_SETTINGS } from "../src/core.js";
 const files = process.argv.slice(2);
-if (!files.length) { console.log("usage: npm test -- sheet1.xlsx sheet2.xlsx"); }
 for (const f of files) {
   const wb = XLSX.read(readFileSync(f));
   for (const sn of wb.SheetNames) {
